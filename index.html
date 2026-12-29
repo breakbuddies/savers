@@ -3003,7 +3003,7 @@ const DEV_MODE = false; // Build 799 (Tomas, Dec 15 9:52 AM: "Go ahead and gate 
 // _3CTick compares their loaded APP_VERSION to BNState; if different, a
 // non-dismissable banner appears prompting refresh. Tapping refresh
 // reloads, fetches the new HTML from GitHub Pages, and the banner clears.
-const APP_VERSION = '2026-12-29-891'; // date = build day (re-anchored per Tomas, Aug 9); counter stays monotonic forever
+const APP_VERSION = '2026-12-29-892'; // date = build day (re-anchored per Tomas, Aug 9); counter stays monotonic forever
 // 159: Removed delAssign(id) — dead code (defined, never wired to any UI). It did
 //      a permanent single-shift assignment delete with AUTO-absorption via a text
 //      confirm, inconsistent with the choice-modal-everywhere direction. Tombstone
@@ -20926,34 +20926,53 @@ function _shiftSummaryHtml888(c){
 // log paints (_bnRotation890, stashed by the painter after the 663 fallback) so the list gets exactly what the screen shows.
 // Own-break slots and empty slots are skipped. Date = the shift-START date (the list's convention too). execCommand('copy')
 // first, navigator.clipboard as the fallback.
-function copySlots890(){
-  const c = _bnConfirmCache, rot = window._bnRotation890 || {};
-  if(!c || !c.dt){ toast('Nothing to copy for this shift', true); return; }
-  const { dt, shift } = c;
-  const slots = Object.keys(rot).filter(k => rot[k] && rot[k] !== 'BREAK').sort((a, b) => sortKey(a, shift) - sortKey(b, shift));
-  if(!slots.length){ toast('No covered slots in this rotation yet', true); return; }
-  const [y, m, d] = dt.split('-').map(Number); const dateStr = `${m}/${d}/${y}`;
-  const bn = String(BNS.name || '').replace(/\s*\(\d+\)/, '');
+// Build 892 (Tomas, Dec 29 3:47 AM: "We need to be able to copy everyone's assignments, not just the selected BN"): one paste
+// per shift. The first tap loads every active schedule row for this date + shift, warms their rotations, and builds the rows
+// (the open BN from the painted rotation; the others from loadRotationWithFallback — the same deterministic rotation Sign Up
+// filters by); the copy itself stays synchronous so execCommand('copy') keeps its user gesture — if the load outruns the
+// gesture the toast says to tap again, and the second tap copies from the cache. The cache is dropped on every My Shift load.
+let _copyCache892 = null;
+async function _buildCopyRows892(dt, shift){
+  const all = await spGet(LISTS.schedule, `ShiftDate ge '${dt}' and ShiftDate le '${dt}T23' and ShiftType eq '${shift}'`);
+  const act = (all || []).filter(r => String(r.ShiftDate || '').slice(0, 10) === dt && r.ShiftType === shift && (r.Status || '') !== 'inactive');
+  const names = [...new Set(act.map(r => r.BreakNurseName))];
+  try { await syncedLS.warmMany(names.map(n => rotationKey(n, dt, shift))); } catch(e){}
+  const rows = [];
+  for(const n of names){
+    const main = act.find(r => r.BreakNurseName === n && String(r.IsSupplemental) !== '1') || act.find(r => r.BreakNurseName === n);
+    const rot = (n === BNS.name && window._bnRotation890) ? window._bnRotation890 : (loadRotationWithFallback(n, dt, shift, main, new Set()) || {});
+    Object.keys(rot).filter(k => rot[k] && rot[k] !== 'BREAK').sort((a, b) => sortKey(a, shift) - sortKey(b, shift))
+      .forEach(k => rows.push({ name: n, slot: k, unit: rot[k] }));
+  }
+  return { dt, shift, rows, bns: names.length };
+}
+function _writeSlots892(res){
+  const [y, m, d] = res.dt.split('-').map(Number); const dateStr = `${m}/${d}/${y}`;
   const hm = k => { const x = fmt12(k); return x.slice(0, 2) + ':' + x.slice(2); };
-  const rows = slots.map(k => { const u = unitLabel708(rot[k]); return [`${u} ${hm(k)}`, dateStr, shift, u, hm(k), bn]; });
-  const text = rows.map(r => r.join('\t')).join('\n');
-  // 891 (Tomas, Dec 29 3:41 AM, the first live paste: rows split, columns did not — the list's grid takes a PLAIN-TEXT paste one
-  // column at a time and only an HTML table, as Excel puts on the clipboard, across columns): write both flavours through a
-  // one-shot copy handler, text/html as a <table> and text/plain as the TSV, then execCommand('copy'); navigator.clipboard
-  // with the same two flavours as the fallback.
-  const html = '<table><tbody>' + rows.map(r => '<tr>' + r.map(v => '<td>' + escHTML(v) + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
-  const done = () => toast(`✓ ${slots.length} slots copied — paste into the list's grid view`);
+  const cells = res.rows.map(r => { const u = unitLabel708(r.unit); return [`${u} ${hm(r.slot)}`, dateStr, res.shift, u, hm(r.slot), String(r.name || '').replace(/\s*\(\d+\)/, '')]; });
+  const text = cells.map(r => r.join('\t')).join('\n');
+  const html = '<table><tbody>' + cells.map(r => '<tr>' + r.map(v => '<td>' + escHTML(v) + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
   let ok = false;
   try {
     const onCopy = e => { e.clipboardData.setData('text/html', html); e.clipboardData.setData('text/plain', text); e.preventDefault(); };
     document.addEventListener('copy', onCopy);
     try { ok = document.execCommand('copy'); } finally { document.removeEventListener('copy', onCopy); }
   } catch(e){ ok = false; }
-  if(ok){ done(); return; }
-  if(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem){
-    navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]).then(done).catch(() => toast('Copy failed on this device', true)); return;
-  }
-  toast('Copy failed on this device', true);
+  if(ok) toast(`✓ ${res.rows.length} slots copied for ${res.bns} break nurse${res.bns === 1 ? '' : 's'} — paste into the list's grid view`);
+  return ok;
+}
+function copySlots890(){
+  const c = _bnConfirmCache;
+  if(!c || !c.dt){ toast('Nothing to copy for this shift', true); return; }
+  const { dt, shift } = c;
+  const cached = _copyCache892 && _copyCache892.dt === dt && _copyCache892.shift === shift ? _copyCache892 : null;
+  if(cached){ if(!_writeSlots892(cached)) toast('Copy failed on this device', true); return; }
+  toast('Loading every break nurse on this shift…');
+  _buildCopyRows892(dt, shift).then(res => {
+    _copyCache892 = res;
+    if(!res.rows.length){ toast('No covered slots on this shift yet', true); return; }
+    if(!_writeSlots892(res)) toast('Shift loaded — tap Copy slots again', true);
+  }).catch(() => toast('Could not load the shift', true));
 }
 function printShiftSummary888(){
   const c = _bnConfirmCache;
@@ -21154,6 +21173,7 @@ async function loadBNConfirm(_scrollToNow = false){ // Build 281: NOW-scroll is 
     // without waiting for another network round trip. Cache is invalidated
     // when shift/date changes (caller already calls loadBNConfirm in that case).
     _bnConfirmCache = { scheds, allBookings, notifyState, dt, shift, nextDt };
+    _copyCache892 = null; // 892: the next Copy slots reloads the shift
 
     _renderBNConfirmBody(wrap, list, scheds, allBookings, notifyState, dt, shift, nextDt);
     // Build 687 (Tomas, Nov 30 6:17 AM "let's do refresh tail" — the cascade timer's 10 requests / 9.8 s after the overlay
