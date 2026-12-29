@@ -831,7 +831,7 @@ html, body { overscroll-behavior-y: none; -webkit-text-size-adjust: 100%; }
             <span id="bpuChevron" style="font-size:.85rem;color:var(--muted)">▼</span>
           </div>
           <div id="bpuOthers" style="display:none;margin-top:12px;padding-top:10px;border-top:1px solid var(--border)"></div>
-          <div style="display:flex;justify-content:center;margin-top:12px"><button type="button" class="btn btn-ghost btn-sm" onclick="printShiftSummary888()">🖨 Print summary</button></div><!-- 888 -->
+          <div style="display:flex;justify-content:center;margin-top:12px"><button type="button" class="btn btn-ghost btn-sm" onclick="printShiftSummary888()">🖨 Print summary</button><button type="button" class="btn btn-ghost btn-sm" style="margin-left:10px" onclick="copySlots890()">📋 Copy slots</button></div><!-- 888 · 890 -->
         </div>
       </div>
 
@@ -3003,7 +3003,7 @@ const DEV_MODE = false; // Build 799 (Tomas, Dec 15 9:52 AM: "Go ahead and gate 
 // _3CTick compares their loaded APP_VERSION to BNState; if different, a
 // non-dismissable banner appears prompting refresh. Tapping refresh
 // reloads, fetches the new HTML from GitHub Pages, and the banner clears.
-const APP_VERSION = '2026-12-26-889'; // date = build day (re-anchored per Tomas, Aug 9); counter stays monotonic forever
+const APP_VERSION = '2026-12-29-890'; // date = build day (re-anchored per Tomas, Aug 9); counter stays monotonic forever
 // 159: Removed delAssign(id) — dead code (defined, never wired to any UI). It did
 //      a permanent single-shift assignment delete with AUTO-absorption via a text
 //      confirm, inconsistent with the choice-modal-everywhere direction. Tombstone
@@ -20920,6 +20920,32 @@ function _shiftSummaryHtml888(c){
 <h2>Breaks Per Unit</h2>
 <table class="per"><thead><tr><th>Unit</th><th class="n">15-min Slots</th></tr></thead><tbody>${shown.map(u => `<tr><td>${escHTML(unitLabel708(u))}</td><td class="n">${per[u] || 0}</td></tr>`).join('')}<tr class="tot"><td>Total</td><td class="n">${total}</td></tr></tbody></table>`;
 }
+// ── Build 890 (Tomas, Dec 29 1:52 AM, building the Break Slots list in Microsoft Lists: "where do the 26 rows get copied
+// from?"): the shift's rotation as one line per covered slot, tab-separated in the list's column order — Slot · Date ·
+// Shift · Unit · Time · Break nurse — on the clipboard for a single paste into the list's grid view. Reads the rotation the
+// log paints (_bnRotation890, stashed by the painter after the 663 fallback) so the list gets exactly what the screen shows.
+// Own-break slots and empty slots are skipped. Date = the shift-START date (the list's convention too). execCommand('copy')
+// first, navigator.clipboard as the fallback.
+function copySlots890(){
+  const c = _bnConfirmCache, rot = window._bnRotation890 || {};
+  if(!c || !c.dt){ toast('Nothing to copy for this shift', true); return; }
+  const { dt, shift } = c;
+  const slots = Object.keys(rot).filter(k => rot[k] && rot[k] !== 'BREAK').sort((a, b) => sortKey(a, shift) - sortKey(b, shift));
+  if(!slots.length){ toast('No covered slots in this rotation yet', true); return; }
+  const [y, m, d] = dt.split('-').map(Number); const dateStr = `${m}/${d}/${y}`;
+  const bn = String(BNS.name || '').replace(/\s*\(\d+\)/, '');
+  const hm = k => { const x = fmt12(k); return x.slice(0, 2) + ':' + x.slice(2); };
+  const text = slots.map(k => { const u = unitLabel708(rot[k]); return [`${u} ${hm(k)}`, dateStr, shift, u, hm(k), bn].join('\t'); }).join('\n');
+  const done = () => toast(`✓ ${slots.length} slots copied — paste into the list's grid view`);
+  let ok = false;
+  try {
+    const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); document.body.removeChild(ta);
+  } catch(e){ ok = false; }
+  if(ok){ done(); return; }
+  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(done).catch(() => toast('Copy failed on this device', true)); return; }
+  toast('Copy failed on this device', true);
+}
 function printShiftSummary888(){
   const c = _bnConfirmCache;
   if(!c || !c.scheds || !c.scheds.length){ toast('Nothing to print for this shift', true); return; }
@@ -21403,6 +21429,7 @@ function _renderBNConfirmBody(wrap, list, scheds, allBookings, notifyState, dt, 
         const _fb663 = loadRotationWithFallback(BNS.name, dt, shift, _fbRow663, new Set());
         if(_fb663) rotation = _fb663;
       }
+      window._bnRotation890 = rotation; // 890: the rotation the log paints, for Copy slots
       const _winStartK = _hasWindow ? sortKey(String(_winRow.StartTime).padStart(4, '0'), shift) : null;
       const _winEndK = _hasWindow ? _winStartK + Math.round(_winHrs * 60) : null;
 
